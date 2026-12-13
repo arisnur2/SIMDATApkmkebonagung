@@ -56,7 +56,7 @@ export interface ExecutionContext {
 
 export interface WorkerEnv {
   DB: D1Database;
-  UPLOADS_BUCKET: R2Bucket;
+  UPLOADS_BUCKET?: R2Bucket;
   ASSETS: AssetsFetcher;
   GEMINI_API_KEY?: string;
   SESSION_SECRET?: string;

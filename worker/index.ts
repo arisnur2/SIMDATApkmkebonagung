@@ -16,6 +16,7 @@ import {
 } from './crypto.ts';
 import {
   createRecordAttachment,
+  deleteAttachmentChunks,
   deleteAttachmentsForRecord,
   ensureDatabaseReady,
   findEmployeeByNip,
@@ -28,10 +29,13 @@ import {
   normalizeName,
   normalizeNip,
   normalizeUserId,
+  readAttachmentBytes,
+  saveAttachmentChunks,
 } from './db.ts';
 import type { ExecutionContext, WorkerEnv } from './types.ts';
 
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_UPLOAD_BYTES_R2 = 15 * 1024 * 1024;
+const MAX_UPLOAD_BYTES_D1 = 10 * 1024 * 1024;
 
 const PHOTO_EXT_BY_MIME: Record<string, string> = {
   'image/jpeg': '.jpg',
@@ -181,6 +185,7 @@ async function removeR2Objects(
   env: WorkerEnv,
   keys: string[],
 ): Promise<void> {
+  if (!env.UPLOADS_BUCKET) return;
   const validKeys = keys.filter((k) => k && k.startsWith('uploads/'));
   if (validKeys.length === 0) return;
   try {
@@ -1481,9 +1486,15 @@ async function handleApiRequest(
     }
 
     const uploadedFile = fileEntry as unknown as File;
-    if (uploadedFile.size <= 0 || uploadedFile.size > MAX_UPLOAD_BYTES) {
+    const useR2 = Boolean(env.UPLOADS_BUCKET);
+    const maxBytes = useR2 ? MAX_UPLOAD_BYTES_R2 : MAX_UPLOAD_BYTES_D1;
+    if (uploadedFile.size <= 0 || uploadedFile.size > maxBytes) {
       return jsonResponse(
-        { error: 'Ukuran berkas harus antara 1 byte hingga 15 MB.' },
+        {
+          error: useR2
+            ? 'Ukuran berkas harus antara 1 byte hingga 15 MB.'
+            : 'Ukuran berkas harus antara 1 byte hingga 10 MB.',
+        },
         400,
       );
     }
@@ -1536,33 +1547,63 @@ async function handleApiRequest(
 
     const safeExt =
       kind === 'photo' ? PHOTO_EXT_BY_MIME[mimeType] || '.jpg' : ext;
-    const objectKey = `uploads/${unitId}/${crypto.randomUUID()}${safeExt}`;
     const contentType = mimeType || 'application/octet-stream';
-
     const buffer = await uploadedFile.arrayBuffer();
-    await env.UPLOADS_BUCKET.put(objectKey, buffer, {
-      httpMetadata: { contentType },
+    const uploadedBy = `${currentUser.nama} (${currentUser.nip})`;
+
+    if (env.UPLOADS_BUCKET) {
+      const objectKey = `uploads/${unitId}/${crypto.randomUUID()}${safeExt}`;
+      await env.UPLOADS_BUCKET.put(objectKey, buffer, {
+        httpMetadata: { contentType },
+      });
+
+      try {
+        const attachment = await createRecordAttachment(env.DB, {
+          unitId,
+          recordType: recordTypeRaw,
+          recordId,
+          kind,
+          label,
+          url: '',
+          storedName: objectKey,
+          mimeType: contentType,
+          fileSize: uploadedFile.size,
+          uploadedBy,
+        });
+        return jsonResponse({ attachment }, 201);
+      } catch (err) {
+        await removeR2Objects(env, [objectKey]);
+        const msg =
+          err instanceof Error ? err.message : 'Gagal menyimpan metadata berkas.';
+        return jsonResponse({ error: msg }, 500);
+      }
+    }
+
+    const d1Key = `d1://${unitId}/${crypto.randomUUID()}${safeExt}`;
+    const attachment = await createRecordAttachment(env.DB, {
+      unitId,
+      recordType: recordTypeRaw,
+      recordId,
+      kind,
+      label,
+      url: '',
+      storedName: d1Key,
+      mimeType: contentType,
+      fileSize: uploadedFile.size,
+      uploadedBy,
     });
 
     try {
-      const uploadedBy = `${currentUser.nama} (${currentUser.nip})`;
-      const attachment = await createRecordAttachment(env.DB, {
-        unitId,
-        recordType: recordTypeRaw,
-        recordId,
-        kind,
-        label,
-        url: '',
-        storedName: objectKey,
-        mimeType: contentType,
-        fileSize: uploadedFile.size,
-        uploadedBy,
-      });
+      await saveAttachmentChunks(env.DB, attachment.id, buffer);
       return jsonResponse({ attachment }, 201);
     } catch (err) {
-      await removeR2Objects(env, [objectKey]);
+      await deleteAttachmentChunks(env.DB, attachment.id).catch(() => {});
+      await env.DB.prepare('DELETE FROM record_attachments WHERE id = ?')
+        .bind(attachment.id)
+        .run()
+        .catch(() => {});
       const msg =
-        err instanceof Error ? err.message : 'Gagal menyimpan metadata berkas.';
+        err instanceof Error ? err.message : 'Gagal menyimpan berkas ke database D1.';
       return jsonResponse({ error: msg }, 500);
     }
   }
@@ -1638,24 +1679,10 @@ async function handleApiRequest(
       return jsonResponse({ error: 'Berkas lampiran tidak ditemukan.' }, 404);
     }
 
-    const object = await env.UPLOADS_BUCKET.get(att.storedName);
-    if (!object) {
-      return jsonResponse(
-        { error: 'Berkas fisik tidak ditemukan di penyimpanan R2.' },
-        404,
-      );
-    }
-
     const safeDownloadName =
       att.label.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'lampiran';
     const headers = new Headers();
     headers.set('X-Content-Type-Options', 'nosniff');
-    headers.set(
-      'Content-Type',
-      att.mimeType ||
-        object.httpMetadata?.contentType ||
-        'application/octet-stream',
-    );
     if (att.kind === 'photo') {
       headers.set('Content-Disposition', 'inline');
     } else {
@@ -1664,6 +1691,40 @@ async function handleApiRequest(
         `attachment; filename="${safeDownloadName}"`,
       );
     }
+
+    if (att.storedName.startsWith('d1://')) {
+      const bytes = await readAttachmentBytes(env.DB, att.id);
+      if (!bytes) {
+        return jsonResponse(
+          { error: 'Isi berkas tidak ditemukan di database D1.' },
+          404,
+        );
+      }
+      headers.set('Content-Type', att.mimeType || 'application/octet-stream');
+      return new Response(bytes as BodyInit, { status: 200, headers });
+    }
+
+    if (!env.UPLOADS_BUCKET) {
+      return jsonResponse(
+        { error: 'Penyimpanan R2 tidak diaktifkan untuk berkas ini.' },
+        404,
+      );
+    }
+
+    const object = await env.UPLOADS_BUCKET.get(att.storedName);
+    if (!object) {
+      return jsonResponse(
+        { error: 'Berkas fisik tidak ditemukan di penyimpanan R2.' },
+        404,
+      );
+    }
+
+    headers.set(
+      'Content-Type',
+      att.mimeType ||
+        object.httpMetadata?.contentType ||
+        'application/octet-stream',
+    );
     return new Response(object.body, { status: 200, headers });
   }
 
@@ -1684,6 +1745,7 @@ async function handleApiRequest(
       return jsonResponse({ error: 'Lampiran tidak ditemukan.' }, 404);
     }
 
+    await deleteAttachmentChunks(env.DB, id);
     await env.DB.prepare('DELETE FROM record_attachments WHERE id = ?')
       .bind(id)
       .run();

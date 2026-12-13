@@ -117,6 +117,12 @@ const SCHEMA_STATEMENTS = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS record_attachment_chunks (
+    attachment_id INTEGER NOT NULL,
+    chunk_index INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (attachment_id, chunk_index)
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_general_unit ON unit_general_data(unit_id)`,
   `CREATE INDEX IF NOT EXISTS idx_capaian_unit ON unit_capaian_program(unit_id)`,
   `CREATE INDEX IF NOT EXISTS idx_links_unit_kind ON unit_links(unit_id, kind)`,
@@ -1034,6 +1040,16 @@ export async function deleteAttachmentsForRecord(
     .bind(unitId, recordType, recordId)
     .all<RecordAttachment>();
 
+  if (rows.results.length > 0) {
+    await db.batch(
+      rows.results.map((att) =>
+        db
+          .prepare('DELETE FROM record_attachment_chunks WHERE attachment_id = ?')
+          .bind(att.id),
+      ),
+    );
+  }
+
   await db
     .prepare(
       'DELETE FROM record_attachments WHERE unit_id = ? AND record_type = ? AND record_id = ?',
@@ -1042,6 +1058,90 @@ export async function deleteAttachmentsForRecord(
     .run();
 
   return rows.results;
+}
+
+const D1_CHUNK_BYTE_SIZE = 512 * 1024;
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const sliceSize = 0x4000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += sliceSize) {
+    const slice = bytes.subarray(i, Math.min(i + sliceSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+export async function saveAttachmentChunks(
+  db: D1Database,
+  attachmentId: number,
+  buffer: ArrayBuffer,
+): Promise<void> {
+  const bytes = new Uint8Array(buffer);
+  const statements: D1PreparedStatement[] = [];
+  let chunkIndex = 0;
+  for (let offset = 0; offset < bytes.length; offset += D1_CHUNK_BYTE_SIZE) {
+    const chunk = bytes.subarray(
+      offset,
+      Math.min(offset + D1_CHUNK_BYTE_SIZE, bytes.length),
+    );
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO record_attachment_chunks (attachment_id, chunk_index, data)
+           VALUES (?, ?, ?)`,
+        )
+        .bind(attachmentId, chunkIndex++, uint8ToBase64(chunk)),
+    );
+  }
+
+  for (let i = 0; i < statements.length; i += 8) {
+    await db.batch(statements.slice(i, i + 8));
+  }
+}
+
+export async function readAttachmentBytes(
+  db: D1Database,
+  attachmentId: number,
+): Promise<Uint8Array | null> {
+  const res = await db
+    .prepare(
+      `SELECT data FROM record_attachment_chunks
+       WHERE attachment_id = ? ORDER BY chunk_index ASC`,
+    )
+    .bind(attachmentId)
+    .all<{ data: string }>();
+
+  if (res.results.length === 0) return null;
+
+  const decodedChunks = res.results.map((row) => base64ToUint8(row.data));
+  const totalLength = decodedChunks.reduce((sum, c) => sum + c.length, 0);
+  const combined = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of decodedChunks) {
+    combined.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return combined;
+}
+
+export async function deleteAttachmentChunks(
+  db: D1Database,
+  attachmentId: number,
+): Promise<void> {
+  await db
+    .prepare('DELETE FROM record_attachment_chunks WHERE attachment_id = ?')
+    .bind(attachmentId)
+    .run();
 }
 
 export async function createRecordAttachment(
