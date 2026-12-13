@@ -1,0 +1,24 @@
+name = "simdatapkmkebonagung"
+main = "worker/index.ts"
+compatibility_date = "2026-04-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "puskesmas-kebonagung-db"
+database_id = "ca30f3dd-7310-41ee-924c-603951af3c14"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "UPLOADS_BUCKET"
+bucket_name = "puskesmas-kebonagung-uploads"
+
+[vars]
+ADMIN_PASSCODE = ""
+DEFAULT_PORTAL_USER_ID = ""
+DEFAULT_PORTAL_PASSWORD = ""
