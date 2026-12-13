@@ -1,0 +1,8 @@
+{
+  "name": "SIMDATA Puskesmas Kebonagung",
+  "description": "Sistem Manajemen Database Terpadu Puskesmas Kebonagung untuk Data ILP (Kluster 1-5), BOK, Program UKM, Zona Integritas, dan Ombudsman.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
