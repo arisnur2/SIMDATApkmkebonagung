@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
   BrainCircuit,
@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  RefreshCw,
   Scale,
   ShieldCheck,
   Stethoscope,
@@ -43,6 +44,32 @@ import {
   type UnitSummaryStats,
 } from './types.ts';
 
+const SYNC_INTERVAL_STORAGE_KEY = 'simdata_sync_interval_ms';
+const ALLOWED_SYNC_INTERVALS = [15000, 30000, 60000, 0] as const;
+type SyncIntervalMs = (typeof ALLOWED_SYNC_INTERVALS)[number];
+
+const SYNC_INTERVAL_OPTIONS: Array<{ value: SyncIntervalMs; label: string }> = [
+  { value: 15000, label: 'Setiap 15 detik' },
+  { value: 30000, label: 'Setiap 30 detik' },
+  { value: 60000, label: 'Setiap 1 menit' },
+  { value: 0, label: 'Manual saja' },
+];
+
+function readInitialSyncInterval(): SyncIntervalMs {
+  try {
+    const raw = window.localStorage.getItem(SYNC_INTERVAL_STORAGE_KEY);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if ((ALLOWED_SYNC_INTERVALS as readonly number[]).includes(parsed)) {
+        return parsed as SyncIntervalMs;
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return 15000;
+}
+
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [selectedView, setSelectedView] = useState<
@@ -58,48 +85,65 @@ export default function App() {
   const [unitDetail, setUnitDetail] = useState<UnitDetailPayload | null>(null);
   const [unitLoading, setUnitLoading] = useState(false);
 
+  const [syncIntervalMs, setSyncIntervalMs] = useState<SyncIntervalMs>(
+    readInitialSyncInterval,
+  );
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+  const [adminSyncTick, setAdminSyncTick] = useState(0);
+  const inFlightSyncRef = useRef(false);
+  const lastSyncTimestampRef = useRef(0);
+
   const [analysisScope, setAnalysisScope] = useState<UnitId | 'all' | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
-  const handleAuthError = useCallback((err: unknown) => {
+  const handleAuthError = useCallback((err: unknown, silent = false) => {
     if (err instanceof ApiError && err.status === 401) {
       setSession(null);
       setGlobalError(null);
       return true;
     }
-    if (err instanceof Error) {
+    if (!silent && err instanceof Error) {
       setGlobalError(err.message);
     }
     return false;
   }, []);
 
   const loadOverview = useCallback(
-    async (token: string) => {
-      setOverviewLoading(true);
+    async (token: string, silent = false) => {
+      if (!silent) {
+        setOverviewLoading(true);
+      }
       try {
         const res = await fetchOverview(token);
         setUnits(res.units);
         setStats(res.stats);
         setEmployeeCount(res.employeeCount);
       } catch (err: unknown) {
-        handleAuthError(err);
+        handleAuthError(err, silent);
       } finally {
-        setOverviewLoading(false);
+        if (!silent) {
+          setOverviewLoading(false);
+        }
       }
     },
     [handleAuthError],
   );
 
   const loadUnitDetail = useCallback(
-    async (token: string, unitId: UnitId) => {
-      setUnitLoading(true);
+    async (token: string, unitId: UnitId, silent = false) => {
+      if (!silent) {
+        setUnitLoading(true);
+      }
       try {
         const detail = await fetchUnitDetail(token, unitId);
         setUnitDetail(detail);
       } catch (err: unknown) {
-        handleAuthError(err);
+        handleAuthError(err, silent);
       } finally {
-        setUnitLoading(false);
+        if (!silent) {
+          setUnitLoading(false);
+        }
       }
     },
     [handleAuthError],
@@ -107,7 +151,11 @@ export default function App() {
 
   useEffect(() => {
     if (!session) return;
-    loadOverview(session.token);
+    loadOverview(session.token, false).then(() => {
+      const now = Date.now();
+      lastSyncTimestampRef.current = now;
+      setLastSyncedAt(new Date(now));
+    });
   }, [session, loadOverview]);
 
   useEffect(() => {
@@ -118,16 +166,82 @@ export default function App() {
     ) {
       return;
     }
-    loadUnitDetail(session.token, selectedView);
+    loadUnitDetail(session.token, selectedView, false);
   }, [session, selectedView, loadUnitDetail]);
 
-  const refreshActiveUnitAndOverview = useCallback(async () => {
+  const performSync = useCallback(
+    async (silent = true) => {
+      if (!session || inFlightSyncRef.current) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      inFlightSyncRef.current = true;
+      setIsSyncing(true);
+      try {
+        const tasks: Array<Promise<unknown>> = [
+          loadOverview(session.token, silent),
+        ];
+        if (selectedView === 'admin-employees') {
+          setAdminSyncTick((prev) => prev + 1);
+        } else if (selectedView !== 'overview') {
+          tasks.push(loadUnitDetail(session.token, selectedView, silent));
+        }
+        await Promise.all(tasks);
+        const now = Date.now();
+        lastSyncTimestampRef.current = now;
+        setLastSyncedAt(new Date(now));
+      } finally {
+        inFlightSyncRef.current = false;
+        setIsSyncing(false);
+      }
+    },
+    [session, selectedView, loadOverview, loadUnitDetail],
+  );
+
+  useEffect(() => {
+    if (!session || syncIntervalMs <= 0) return;
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void performSync(true);
+      }
+    }, syncIntervalMs);
+
+    return () => window.clearInterval(timer);
+  }, [session, syncIntervalMs, performSync]);
+
+  useEffect(() => {
     if (!session) return;
-    await loadOverview(session.token);
-    if (selectedView !== 'overview' && selectedView !== 'admin-employees') {
-      await loadUnitDetail(session.token, selectedView);
+
+    const handleResumeSync = () => {
+      if (syncIntervalMs <= 0) return;
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastSyncTimestampRef.current < 3000) return;
+      void performSync(true);
+    };
+
+    window.addEventListener('focus', handleResumeSync);
+    window.addEventListener('online', handleResumeSync);
+    document.addEventListener('visibilitychange', handleResumeSync);
+
+    return () => {
+      window.removeEventListener('focus', handleResumeSync);
+      window.removeEventListener('online', handleResumeSync);
+      document.removeEventListener('visibilitychange', handleResumeSync);
+    };
+  }, [session, syncIntervalMs, performSync]);
+
+  function handleChangeSyncInterval(nextValue: SyncIntervalMs) {
+    setSyncIntervalMs(nextValue);
+    try {
+      window.localStorage.setItem(SYNC_INTERVAL_STORAGE_KEY, String(nextValue));
+    } catch {
+      // Ignore storage write errors
     }
-  }, [session, selectedView, loadOverview, loadUnitDetail]);
+  }
+
+  const refreshActiveUnitAndOverview = useCallback(async () => {
+    await performSync(true);
+  }, [performSync]);
 
   if (!session) {
     return (
@@ -170,21 +284,21 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F4F7F9] flex flex-col">
       {/* Clean 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0] px-4 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0] px-4 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
         {/* Zone 1: Single-line Brand Wordmark */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
             aria-label="Buka menu navigasi"
-            className="lg:hidden p-2 -ml-2 text-[#475569] hover:text-[#0F172A] rounded-md cursor-pointer"
+            className="lg:hidden p-2 -ml-2 text-[#475569] hover:text-[#0F172A] rounded-md cursor-pointer shrink-0"
           >
             {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
           <button
             type="button"
             onClick={() => selectNavUnit('overview')}
-            className="font-display text-base sm:text-lg font-bold tracking-tight text-[#0F172A] hover:text-[#0F766E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-sm sm:text-base lg:text-lg font-bold tracking-tight text-[#0F172A] hover:text-[#0F766E] transition-colors truncate cursor-pointer"
           >
             SIMDATA Puskesmas Kebonagung
           </button>
@@ -241,12 +355,27 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: 1 Primary Action */}
-        <div className="shrink-0">
+        {/* Zone 3: Quick Sync + Primary Action */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void performSync(true)}
+            disabled={isSyncing}
+            title="Sinkronkan data sekarang"
+            aria-label="Sinkronkan data sekarang"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-semibold text-[#334155] bg-white hover:bg-[#F8FAFC] hover:text-[#0F766E] border border-[#CBD5E1] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-[#0F766E]' : ''}`}
+            />
+            <span className="hidden sm:inline">
+              {isSyncing ? 'Menyinkronkan...' : 'Sinkronkan'}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setAnalysisScope(activeAiScope)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BrainCircuit className="w-4 h-4" />
             Analisis AI
@@ -410,9 +539,57 @@ export default function App() {
             </div>
           </div>
 
-          {/* Employee Profile & Logout */}
-          <div className="p-4 border-t border-[#E2E8F0] bg-[#F8FAFC]">
-            <div className="flex items-start gap-3 mb-3">
+          {/* Periodic Sync Settings + Employee Profile & Logout */}
+          <div className="p-4 border-t border-[#E2E8F0] bg-[#F8FAFC] space-y-3.5">
+            <div className="p-3 rounded-lg bg-white border border-[#E2E8F0] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="sync-interval-select"
+                  className="text-[11px] font-semibold text-[#334155]"
+                >
+                  Sinkronisasi Berkala
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void performSync(true)}
+                  disabled={isSyncing}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0F766E] hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`}
+                  />
+                  Perbarui
+                </button>
+              </div>
+              <select
+                id="sync-interval-select"
+                value={syncIntervalMs}
+                onChange={(e) =>
+                  handleChangeSyncInterval(
+                    Number(e.target.value) as SyncIntervalMs,
+                  )
+                }
+                className="w-full px-2.5 py-1.5 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+              >
+                {SYNC_INTERVAL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {lastSyncedAt && (
+                <p className="text-[11px] font-mono-tabular text-[#64748B]">
+                  Sinkron terakhir:{' '}
+                  {lastSyncedAt.toLocaleTimeString('id-ID', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  })}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-lg bg-[#0F766E] text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
                 {session.user.nama
                   .split(' ')
@@ -483,8 +660,9 @@ export default function App() {
             session.user.role === 'admin' ? (
             <AdminEmployeesView
               token={session.token}
+              syncTrigger={adminSyncTick}
               onEmployeeChanged={async () => {
-                await loadOverview(session.token);
+                await loadOverview(session.token, true);
               }}
               onSessionRefreshed={(newSession) => {
                 setSession(newSession);

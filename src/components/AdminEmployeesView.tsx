@@ -33,6 +33,7 @@ import type {
 
 interface AdminEmployeesViewProps {
   token: string;
+  syncTrigger?: number;
   onEmployeeChanged: () => Promise<void>;
   onSessionRefreshed: (session: AuthSession) => void;
 }
@@ -41,6 +42,7 @@ type AdminTab = 'credentials' | 'employees';
 
 export function AdminEmployeesView({
   token,
+  syncTrigger = 0,
   onEmployeeChanged,
   onSessionRefreshed,
 }: AdminEmployeesViewProps) {
@@ -99,49 +101,77 @@ export function AdminEmployeesView({
   const [confirmDeletePortal, setConfirmDeletePortal] =
     useState<PortalAccountSummary | null>(null);
 
-  const loadCredentials = useCallback(async () => {
-    setCredLoading(true);
-    setCredError(null);
-    try {
-      const [portalRes, adminRes] = await Promise.all([
-        fetchPortalAccounts(token),
-        fetchAdminAccount(token),
-      ]);
-      setPortalAccounts(portalRes.accounts);
-      setAdminAccount(adminRes.account);
-      setAdminUserId(adminRes.account.userId);
-      setAdminNip(adminRes.account.nip);
-      setAdminNama(adminRes.account.nama);
-    } catch (err: unknown) {
-      setCredError(
-        err instanceof Error
-          ? err.message
-          : 'Gagal memuat pengaturan kredensial.',
-      );
-    } finally {
-      setCredLoading(false);
-    }
-  }, [token]);
+  const loadCredentials = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setCredLoading(true);
+        setCredError(null);
+      }
+      try {
+        const [portalRes, adminRes] = await Promise.all([
+          fetchPortalAccounts(token),
+          fetchAdminAccount(token),
+        ]);
+        setPortalAccounts(portalRes.accounts);
+        setAdminAccount(adminRes.account);
+        if (!silent) {
+          setAdminUserId(adminRes.account.userId);
+          setAdminNip(adminRes.account.nip);
+          setAdminNama(adminRes.account.nama);
+        }
+      } catch (err: unknown) {
+        if (!silent) {
+          setCredError(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat pengaturan kredensial.',
+          );
+        }
+      } finally {
+        if (!silent) {
+          setCredLoading(false);
+        }
+      }
+    },
+    [token],
+  );
 
-  const loadEmployees = useCallback(async () => {
-    setEmpLoading(true);
-    setEmpError(null);
-    try {
-      const res = await fetchAdminEmployees(token);
-      setEmployees(res.employees);
-    } catch (err: unknown) {
-      setEmpError(
-        err instanceof Error ? err.message : 'Gagal memuat daftar karyawan.',
-      );
-    } finally {
-      setEmpLoading(false);
-    }
-  }, [token]);
+  const loadEmployees = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setEmpLoading(true);
+        setEmpError(null);
+      }
+      try {
+        const res = await fetchAdminEmployees(token);
+        setEmployees(res.employees);
+      } catch (err: unknown) {
+        if (!silent) {
+          setEmpError(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat daftar karyawan.',
+          );
+        }
+      } finally {
+        if (!silent) {
+          setEmpLoading(false);
+        }
+      }
+    },
+    [token],
+  );
 
   useEffect(() => {
-    loadCredentials();
-    loadEmployees();
+    loadCredentials(false);
+    loadEmployees(false);
   }, [loadCredentials, loadEmployees]);
+
+  useEffect(() => {
+    if (syncTrigger === 0) return;
+    loadCredentials(true);
+    loadEmployees(true);
+  }, [syncTrigger, loadCredentials, loadEmployees]);
 
   function startEditPortal(acc: PortalAccountSummary) {
     setEditingPortalId(acc.id);
