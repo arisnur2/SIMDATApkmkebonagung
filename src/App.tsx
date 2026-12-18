@@ -1,19 +1,61 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Accessibility,
+  Activity,
+  AlertTriangle,
+  Ambulance,
+  Apple,
+  Archive,
   Award,
+  Baby,
+  BedDouble,
+  Brain,
   BrainCircuit,
+  BriefcaseMedical,
   Building2,
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   ClipboardList,
+  Compass,
+  Cpu,
+  Droplets,
+  Eye,
+  FlaskConical,
+  GraduationCap,
+  HardHat,
+  Heart,
+  HeartHandshake,
+  HeartPulse,
+  Landmark,
   LayoutDashboard,
+  LifeBuoy,
+  Lightbulb,
   LogOut,
+  Megaphone,
   Menu,
+  Network,
+  NotebookPen,
+  Package,
+  Pill,
+  Radar,
   RefreshCw,
   Scale,
+  ShieldAlert,
   ShieldCheck,
+  Siren,
+  Smile,
+  Sparkles,
+  Sprout,
   Stethoscope,
+  Syringe,
+  UserCheck,
+  UserCog,
   Users,
   Wallet,
+  Wind,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AdminEmployeesView } from './components/AdminEmployeesView.tsx';
@@ -76,6 +118,16 @@ export default function App() {
     'overview' | 'admin-employees' | UnitId
   >('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [expandedClusters, setExpandedClusters] = useState<
+    Record<string, boolean>
+  >({
+    'ilp-manajemen': true,
+    'ilp-kia': true,
+    'ilp-dewasa-lansia': true,
+    'ilp-pm-kesling': true,
+    'ilp-lintas-kluster': true,
+    ukm: true,
+  });
 
   const [units, setUnits] = useState<UnitDefinition[]>(PUSKESMAS_UNITS);
   const [stats, setStats] = useState<UnitSummaryStats[]>([]);
@@ -258,15 +310,81 @@ export default function App() {
   const topLevelIlpUnits = units.filter(
     (u) => u.group === 'ilp' && !u.parentUnitId,
   );
-  const otherUnits = units.filter((u) => u.group !== 'ilp');
+  const otherUnits = units.filter(
+    (u) =>
+      u.group !== 'ilp' &&
+      u.group !== 'catatan-agenda' &&
+      !u.parentUnitId,
+  );
+  const bottomUnits = units.filter((u) => u.group === 'catatan-agenda');
 
   function getUnitIcon(unitId: UnitId) {
+    if (unitId === 'ilp-manajemen-inti') return Landmark;
+    if (unitId === 'ilp-manajemen-arsip') return Archive;
+    if (unitId === 'ilp-manajemen-sdm') return UserCog;
+    if (unitId === 'ilp-manajemen-sarpras') return Wrench;
+    if (unitId === 'ilp-manajemen-perbekalan') return Package;
     if (unitId === 'ilp-manajemen-mutu') return Award;
+    if (unitId === 'ilp-manajemen-ppi') return ShieldAlert;
+    if (unitId === 'ilp-manajemen-resiko') return AlertTriangle;
+    if (unitId === 'ilp-manajemen-mfk') return Building2;
+    if (unitId === 'ilp-manajemen-k3') return HardHat;
     if (unitId === 'ilp-manajemen-audit') return ClipboardList;
+    if (unitId === 'ilp-manajemen-keselamatan-pasien') return Activity;
+    if (unitId === 'ilp-manajemen-keuangan-aset') return Wallet;
+    if (unitId === 'ilp-manajemen-sistem-informasi') return Cpu;
+    if (unitId === 'ilp-manajemen-jejaring') return Network;
+    if (unitId === 'ilp-manajemen-pemberdayaan') return HeartHandshake;
+    if (unitId === 'ilp-kia-ibu-hamil') return HeartPulse;
+    if (unitId === 'ilp-kia-bayi-balita') return Baby;
+    if (unitId === 'ilp-kia-penyakit-menular') return ShieldAlert;
+    if (unitId === 'ilp-kia-imunisasi') return Syringe;
+    if (unitId === 'ilp-kia-gizi') return Apple;
+    if (unitId === 'ilp-kia-prasekolah') return Smile;
+    if (unitId === 'ilp-kia-usia-sekolah') return GraduationCap;
+    if (unitId === 'ilp-kia-remaja') return Sparkles;
+    if (unitId === 'ilp-dewasa-keswa') return Brain;
+    if (unitId === 'ilp-dewasa-penyakit-menular') return ShieldAlert;
+    if (unitId === 'ilp-dewasa-ptm') return HeartPulse;
+    if (unitId === 'ilp-dewasa-pkg') return ClipboardCheck;
+    if (unitId === 'ilp-dewasa-kespro') return Heart;
+    if (unitId === 'ilp-lansia-keswa') return Brain;
+    if (unitId === 'ilp-lansia-pkg') return ClipboardCheck;
+    if (unitId === 'ilp-lansia-layanan') return UserCheck;
+    if (unitId === 'ilp-pm-klb') return Siren;
+    if (unitId === 'ilp-pm-penyakit-menular') return ShieldAlert;
+    if (unitId === 'ilp-pm-kesling-respons') return Droplets;
+    if (unitId === 'ilp-lintas-gigi') return Smile;
+    if (unitId === 'ilp-lintas-ugd') return Ambulance;
+    if (unitId === 'ilp-lintas-farmasi') return Pill;
+    if (unitId === 'ilp-lintas-lab') return FlaskConical;
+    if (unitId === 'ilp-lintas-ranap') return BedDouble;
+    if (unitId === 'ilp-lintas-krisis') return LifeBuoy;
+    if (unitId === 'ilp-lintas-rehab') return Accessibility;
     if (unitId.startsWith('ilp-')) return Stethoscope;
     if (unitId === 'bok') return Wallet;
     if (unitId === 'ukm') return ClipboardCheck;
+    if (unitId === 'ukm-promkes') return Megaphone;
+    if (unitId === 'ukm-gizi') return Apple;
+    if (unitId === 'ukm-gigi') return Smile;
+    if (unitId === 'ukm-kia') return Baby;
+    if (unitId === 'ukm-kb') return Heart;
+    if (unitId === 'ukm-ausrem') return GraduationCap;
+    if (unitId === 'ukm-imunisasi') return Syringe;
+    if (unitId === 'ukm-kesling') return Droplets;
+    if (unitId === 'ukm-surveylens') return Radar;
+    if (unitId === 'ukm-tb') return Wind;
+    if (unitId === 'ukm-pm') return ShieldAlert;
+    if (unitId === 'ukm-ptm') return HeartPulse;
+    if (unitId === 'ukm-jiwa') return Brain;
+    if (unitId === 'ukm-mata-telinga') return Eye;
+    if (unitId === 'ukm-kesehatan-kerja') return BriefcaseMedical;
+    if (unitId === 'ukm-haji') return Compass;
+    if (unitId === 'ukm-batra') return Sprout;
     if (unitId === 'zona-integritas') return ShieldCheck;
+    if (unitId === 'inovasi') return Lightbulb;
+    if (unitId === 'catatan-khusus') return NotebookPen;
+    if (unitId === 'agenda-kegiatan') return CalendarDays;
     return Scale;
   }
 
@@ -352,6 +470,17 @@ export default function App() {
             }`}
           >
             ZI &amp; Ombudsmen
+          </button>
+          <button
+            type="button"
+            onClick={() => selectNavUnit('inovasi')}
+            className={`hover:text-[#0F172A] hover:underline underline-offset-8 decoration-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              selectedView === 'inovasi'
+                ? 'text-[#0F766E] font-semibold underline decoration-[#0F766E]'
+                : ''
+            }`}
+          >
+            Inovasi
           </button>
         </nav>
 
@@ -457,32 +586,84 @@ export default function App() {
                   const children = units.filter(
                     (c) => c.parentUnitId === unit.id,
                   );
+                  const isClusterExpanded = expandedClusters[unit.id] ?? true;
                   return (
                     <li key={unit.id}>
-                      <button
-                        type="button"
-                        onClick={() => selectNavUnit(unit.id)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors text-left cursor-pointer ${
-                          active
-                            ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]/80 font-semibold'
-                            : 'text-[#334155] hover:bg-[#F8FAFC]'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">
-                          {idx + 1}. {unit.shortName}
-                        </span>
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectNavUnit(unit.id);
+                            if (children.length > 0) {
+                              setExpandedClusters((prev) => ({
+                                ...prev,
+                                [unit.id]: true,
+                              }));
+                            }
+                          }}
+                          className={`flex-1 min-w-0 flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors text-left cursor-pointer ${
+                            active
+                              ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]/80 font-semibold'
+                              : 'text-[#334155] hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            {idx + 1}. {unit.shortName}
+                          </span>
+                        </button>
+                        {children.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedClusters((prev) => ({
+                                ...prev,
+                                [unit.id]: !(prev[unit.id] ?? true),
+                              }))
+                            }
+                            aria-label={
+                              isClusterExpanded
+                                ? `Tutup sub-menu ${unit.shortName}`
+                                : `Buka sub-menu ${unit.shortName}`
+                            }
+                            className="p-1.5 text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] rounded-md cursor-pointer shrink-0"
+                          >
+                            {isClusterExpanded ? (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
 
-                      {children.length > 0 && (
-                        <ul className="mt-1 ml-4 pl-2.5 border-l border-[#E2E8F0] space-y-1">
-                          {children.map((sub) => {
+                      {children.length > 0 && isClusterExpanded && (
+                        <ul className="mt-1 ml-4 pl-2.5 border-l border-[#E2E8F0] space-y-0.5">
+                          {children.map((sub, subIdx) => {
                             const subActive = selectedView === sub.id;
                             const SubIcon = getUnitIcon(sub.id);
+                            const prevSubGroup =
+                              subIdx > 0 ? children[subIdx - 1].subGroup : undefined;
+                            const showSubGroupHeader =
+                              Boolean(sub.subGroup) && sub.subGroup !== prevSubGroup;
                             return (
                               <li key={sub.id}>
+                                {showSubGroupHeader && (
+                                  <p
+                                    className={`px-2.5 text-[11px] font-bold text-[#0F766E] ${
+                                      subIdx === 0 ? 'pt-0.5 pb-1' : 'pt-2 pb-1'
+                                    }`}
+                                  >
+                                    {sub.subGroup}
+                                  </p>
+                                )}
                                 <button
                                   type="button"
+                                  title={
+                                    sub.subGroup
+                                      ? `${sub.subGroup} · ${sub.shortName}`
+                                      : sub.shortName
+                                  }
                                   onClick={() => selectNavUnit(sub.id)}
                                   className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors text-left cursor-pointer ${
                                     subActive
@@ -506,37 +687,133 @@ export default function App() {
               </ul>
             </div>
 
-            {/* B - E Other Programs */}
+            {/* B - F Other Programs */}
             <div>
               <p className="px-3 mb-2 text-xs font-bold text-[#475569]">
-                B–E. Program &amp; Tata Kelola
+                B–F. Program, Tata Kelola &amp; Inovasi
               </p>
               <ul className="space-y-1">
                 {otherUnits.map((unit) => {
                   const active = selectedView === unit.id;
                   const Icon = getUnitIcon(unit.id);
                   const letter = unit.groupLabel.split('.')[0];
+                  const children = units.filter(
+                    (c) => c.parentUnitId === unit.id,
+                  );
+                  const isClusterExpanded = expandedClusters[unit.id] ?? true;
                   return (
                     <li key={unit.id}>
-                      <button
-                        type="button"
-                        onClick={() => selectNavUnit(unit.id)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors text-left cursor-pointer ${
-                          active
-                            ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]/80 font-semibold'
-                            : 'text-[#334155] hover:bg-[#F8FAFC]'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">
-                          {letter}. {unit.shortName}
-                        </span>
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectNavUnit(unit.id);
+                            if (children.length > 0) {
+                              setExpandedClusters((prev) => ({
+                                ...prev,
+                                [unit.id]: true,
+                              }));
+                            }
+                          }}
+                          className={`flex-1 min-w-0 flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors text-left cursor-pointer ${
+                            active
+                              ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]/80 font-semibold'
+                              : 'text-[#334155] hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            {letter}. {unit.shortName}
+                          </span>
+                        </button>
+                        {children.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedClusters((prev) => ({
+                                ...prev,
+                                [unit.id]: !(prev[unit.id] ?? true),
+                              }))
+                            }
+                            aria-label={
+                              isClusterExpanded
+                                ? `Tutup sub-menu ${unit.shortName}`
+                                : `Buka sub-menu ${unit.shortName}`
+                            }
+                            className="p-1.5 text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] rounded-md cursor-pointer shrink-0"
+                          >
+                            {isClusterExpanded ? (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {children.length > 0 && isClusterExpanded && (
+                        <ul className="mt-1 ml-4 pl-2.5 border-l border-[#E2E8F0] space-y-0.5">
+                          {children.map((sub) => {
+                            const subActive = selectedView === sub.id;
+                            const SubIcon = getUnitIcon(sub.id);
+                            return (
+                              <li key={sub.id}>
+                                <button
+                                  type="button"
+                                  title={sub.shortName}
+                                  onClick={() => selectNavUnit(sub.id)}
+                                  className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors text-left cursor-pointer ${
+                                    subActive
+                                      ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]/80 font-semibold'
+                                      : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                                  }`}
+                                >
+                                  <SubIcon className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">
+                                    {sub.shortName}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             </div>
+
+            {/* Bottom Menu: Catatan Khusus & Agenda Kegiatan */}
+            {bottomUnits.length > 0 && (
+              <div className="pt-4 border-t border-[#E2E8F0]">
+                <p className="px-3 mb-2 text-xs font-bold text-[#475569]">
+                  Catatan &amp; Agenda
+                </p>
+                <ul className="space-y-1">
+                  {bottomUnits.map((unit) => {
+                    const active = selectedView === unit.id;
+                    const Icon = getUnitIcon(unit.id);
+                    return (
+                      <li key={unit.id}>
+                        <button
+                          type="button"
+                          onClick={() => selectNavUnit(unit.id)}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors text-left cursor-pointer ${
+                            active
+                              ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]/80 font-semibold'
+                              : 'text-[#334155] hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{unit.shortName}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
           </div>
 
           {/* Periodic Sync Settings + Employee Profile & Logout */}

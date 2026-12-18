@@ -20,7 +20,13 @@ interface OverviewViewProps {
   onOpenAnalysis: (unitId: UnitId | 'all') => void;
 }
 
-type GroupFilter = 'all' | 'ilp' | 'program' | 'governance';
+type GroupFilter =
+  | 'all'
+  | 'ilp'
+  | 'program'
+  | 'governance'
+  | 'inovasi'
+  | 'catatan-agenda';
 
 export function OverviewView({
   units,
@@ -90,6 +96,20 @@ export function OverviewView({
         (u) => (u.group === 'zi' || u.group === 'ombudsmen') && filterUnit(u),
       ),
     },
+    {
+      key: 'inovasi',
+      title: 'F. Inovasi Layanan & Program',
+      subtitle:
+        'Pengembangan inovasi pelayanan publik, pemberdayaan masyarakat, dan digitalisasi puskesmas',
+      items: units.filter((u) => u.group === 'inovasi' && filterUnit(u)),
+    },
+    {
+      key: 'catatan-agenda',
+      title: 'Catatan Khusus & Agenda Kegiatan',
+      subtitle:
+        'Memo arahan pimpinan, catatan tindak lanjut prioritas, serta jadwal agenda kegiatan puskesmas',
+      items: units.filter((u) => u.group === 'catatan-agenda' && filterUnit(u)),
+    },
   ];
 
   const visibleGroups = allGroups.filter(
@@ -123,7 +143,7 @@ export function OverviewView({
               Direktori Program &amp; Kluster Layanan Primer
             </h1>
             <p className="text-sm text-slate-200 leading-relaxed">
-              Pantau kelengkapan Data Umum, Capaian Program, Link Laporan Kegiatan, dan Link Data Program untuk seluruh Kluster ILP 1–5, Mutu, Audit Internal, BOK, UKM, Zona Integritas, dan Ombudsman.
+              Pantau kelengkapan Data Umum, Capaian Program, Link Laporan Kegiatan, dan Link Data Program untuk seluruh Kluster ILP 1–5, Mutu, Audit Internal, BOK, UKM, Zona Integritas, Ombudsman, dan Inovasi.
             </p>
           </div>
 
@@ -158,7 +178,7 @@ export function OverviewView({
             {units.length}
           </p>
           <p className="mt-1.5 text-xs text-[#64748B]">
-            ILP 1–5 (Mutu &amp; Audit) · BOK · UKM · ZI · OMB
+            ILP 1–5 · BOK · UKM · ZI · OMB · INV
           </p>
         </div>
 
@@ -235,6 +255,8 @@ export function OverviewView({
               { id: 'ilp', label: 'Data ILP' },
               { id: 'program', label: 'BOK & UKM' },
               { id: 'governance', label: 'ZI & Ombudsmen' },
+              { id: 'inovasi', label: 'Inovasi' },
+              { id: 'catatan-agenda', label: 'Catatan & Agenda' },
             ] as Array<{ id: GroupFilter; label: string }>
           ).map((tab) => {
             const active = groupFilter === tab.id;

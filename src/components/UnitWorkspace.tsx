@@ -12,12 +12,13 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import type {
-  EmployeeUser,
-  RecordAttachment,
-  SectionTabId,
-  UnitDetailPayload,
-  UnitId,
+import {
+  PUSKESMAS_UNITS,
+  type EmployeeUser,
+  type RecordAttachment,
+  type SectionTabId,
+  type UnitDetailPayload,
+  type UnitId,
 } from '../types.ts';
 import {
   AttachmentInlineList,
@@ -299,38 +300,122 @@ export function UnitWorkspace({
         </div>
       </div>
 
-      {/* Sub-Menu Kluster 1 Manajemen: Mutu & Audit Internal */}
-      {(unit.id === 'ilp-manajemen' ||
-        unit.parentUnitId === 'ilp-manajemen') && (
-        <div className="flex flex-wrap items-center gap-2 p-1.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg">
-          <span className="px-2.5 text-xs font-semibold text-[#64748B] whitespace-nowrap">
-            Menu Kluster 1 Manajemen:
-          </span>
-          {(
-            [
-              { id: 'ilp-manajemen', label: 'Utama · Kluster Manajemen' },
-              { id: 'ilp-manajemen-mutu', label: 'Menu Mutu' },
-              { id: 'ilp-manajemen-audit', label: 'Menu Audit Internal' },
-            ] as Array<{ id: UnitId; label: string }>
-          ).map((sub) => {
-            const active = unit.id === sub.id;
-            return (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => onSelectUnit(sub.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-[#0F766E] text-white'
-                    : 'bg-white text-[#334155] border border-[#E2E8F0] hover:text-[#0F766E]'
-                }`}
-              >
-                {sub.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* Sub-Menu Kluster (otomatis untuk Kluster yang memiliki sub-bidang) */}
+      {(() => {
+        const activeParentId =
+          unit.parentUnitId ??
+          (PUSKESMAS_UNITS.some((u) => u.parentUnitId === unit.id)
+            ? unit.id
+            : null);
+        if (!activeParentId) return null;
+        const clusterUnits = PUSKESMAS_UNITS.filter(
+          (u) => u.id === activeParentId || u.parentUnitId === activeParentId,
+        );
+        const parentUnit = clusterUnits.find((u) => u.id === activeParentId);
+        if (!parentUnit || clusterUnits.length <= 1) return null;
+        const childUnits = clusterUnits.filter((u) => u.id !== activeParentId);
+        const childCount = childUnits.length;
+        const clusterLabel = parentUnit.shortName.replace(/^Kluster\s+/i, '');
+        const hasSubGroups = childUnits.some((u) => Boolean(u.subGroup));
+
+        const subGroupSections: Array<{ label: string; items: typeof childUnits }> = [];
+        if (hasSubGroups) {
+          for (const child of childUnits) {
+            const grp = child.subGroup ?? 'Lainnya';
+            let existing = subGroupSections.find((s) => s.label === grp);
+            if (!existing) {
+              existing = { label: grp, items: [] };
+              subGroupSections.push(existing);
+            }
+            existing.items.push(child);
+          }
+        }
+
+        return (
+          <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs font-bold text-[#334155]">
+                Menu {parentUnit.shortName}
+              </span>
+              <span className="text-[11px] font-medium text-[#64748B]">
+                Utama + {childCount} Bidang {clusterLabel}
+              </span>
+            </div>
+            {hasSubGroups ? (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectUnit(parentUnit.id)}
+                    className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      unit.id === parentUnit.id
+                        ? 'bg-[#0F766E] text-white shadow-xs'
+                        : 'bg-white text-[#334155] border border-[#E2E8F0] hover:border-[#0F766E]/40 hover:text-[#0F766E]'
+                    }`}
+                  >
+                    Utama · {parentUnit.shortName}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                  {subGroupSections.map((section) => (
+                    <div
+                      key={section.label}
+                      className="p-2.5 bg-white/80 border border-[#E2E8F0] rounded-lg space-y-1.5"
+                    >
+                      <p className="text-[11px] font-bold text-[#0F766E] px-0.5">
+                        {section.label}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {section.items.map((sub) => {
+                          const active = unit.id === sub.id;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => onSelectUnit(sub.id)}
+                              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                active
+                                  ? 'bg-[#0F766E] text-white shadow-xs'
+                                  : 'bg-white text-[#334155] border border-[#E2E8F0] hover:border-[#0F766E]/40 hover:text-[#0F766E]'
+                              }`}
+                            >
+                              {sub.shortName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {clusterUnits.map((sub) => {
+                  const active = unit.id === sub.id;
+                  const label =
+                    sub.id === activeParentId
+                      ? `Utama · ${parentUnit.shortName}`
+                      : sub.shortName;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => onSelectUnit(sub.id)}
+                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? 'bg-[#0F766E] text-white shadow-xs'
+                          : 'bg-white text-[#334155] border border-[#E2E8F0] hover:border-[#0F766E]/40 hover:text-[#0F766E]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Sub-navigation Tabs + Search Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
